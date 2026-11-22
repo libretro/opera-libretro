@@ -54,6 +54,9 @@ typedef struct cdimage_t
   cdimage_track_t      tracks[CDIMAGE_MAX_TRACKS];
 } cdimage_t;
 
+void
+retro_cdimage_set_vfs_version(unsigned version_);
+
 int
 retro_cdimage_open_chd(const char *path_,
                        cdimage_t  *cdimage_);
