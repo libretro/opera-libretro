@@ -87,10 +87,8 @@ retro_environment_set_controller_info(void)
   retro_environment_cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO,(void*)ports);
 }
 
-/* The newest VFS the frontend has, down to v3: v7 lends the CHD's
- * mapping, an older frontend still opens everything (filestream copies
- * instead), and filestream_vfs_init takes only the members the
- * frontend's version has. */
+/* Negotiate the newest frontend VFS. Only v7 and later can lend a
+ * mapping; path and directory helpers require v3. */
 static
 void
 retro_vfs_initialize(void)
@@ -98,7 +96,7 @@ retro_vfs_initialize(void)
   struct retro_vfs_interface_info vfs_info;
   uint32_t version;
 
-  for(version = 7; version >= 3; version--)
+  for(version = 7; version >= FILESTREAM_REQUIRED_VFS_VERSION; version--)
     {
       vfs_info.required_interface_version = version;
       vfs_info.iface                      = NULL;
@@ -107,18 +105,15 @@ retro_vfs_initialize(void)
          (vfs_info.iface != NULL))
         {
           filestream_vfs_init(&vfs_info);
-          path_vfs_init(&vfs_info);
-          dirent_vfs_init(&vfs_info);
+          retro_cdimage_set_vfs_version(vfs_info.required_interface_version);
+          if(version >= 3)
+            {
+              path_vfs_init(&vfs_info);
+              dirent_vfs_init(&vfs_info);
+            }
           return;
         }
     }
-
-  vfs_info.required_interface_version = FILESTREAM_REQUIRED_VFS_VERSION;
-  vfs_info.iface                      = NULL;
-
-  if(retro_environment_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE,&vfs_info) &&
-     (vfs_info.iface != NULL))
-    filestream_vfs_init(&vfs_info);
 }
 
 void

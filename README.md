@@ -6,6 +6,12 @@ FreeDO, to libretro. The fork/rename occurred due to the original 4DO
 project being dormant and to differenciate the project due to new
 development and focus.
 
+## Disc images
+
+Opera supports CHD, CUE/BIN, and ISO images. Frontends with VFS v7 can
+lend Opera a file mapping for CHD playback. Older frontend VFS versions,
+including RetroArch 1.21.0, use normal disc image reads instead.
+
 ## ROMS
 
 | Filename                  | Hash                                 |

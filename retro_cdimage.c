@@ -17,6 +17,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+static unsigned cdimage_access_hint = RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS;
+
+void
+retro_cdimage_set_vfs_version(unsigned version_)
+{
+  /* RetroArch 1.21.0 (VFS v3) reports zero size and position when
+   * FREQUENT_ACCESS selects its broken mmap path. Use normal opens
+   * for legacy frontend VFSes; keep mapping with v7 or our local VFS. */
+  cdimage_access_hint = (version_ == 0 || version_ >= 7) ?
+    RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS : RETRO_VFS_FILE_ACCESS_HINT_NONE;
+}
+
 #ifdef HAVE_CHD
 /* How far ahead of a CHD read the OS is asked to bring the file into
  * memory when it is mapped, and how much of that is used up before the
@@ -454,11 +466,9 @@ cdimage_open_cue_file(cdimage_t  *cdimage_,
   if(!cdimage_file_extension_supported(path_))
     return -1;
 
-  /* FREQUENT_ACCESS lets the VFS map the image, so sector reads are
-   * copies out of the page cache rather than seek and read calls. */
   fp = intfstream_open_file(path_,
                             RETRO_VFS_FILE_ACCESS_READ,
-                            RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS);
+                            cdimage_access_hint);
   if(fp == NULL)
     return -1;
 
@@ -496,11 +506,9 @@ retro_cdimage_open_chd(const char *path_,
   if(state == NULL)
     return -1;
 
-  /* FREQUENT_ACCESS asks the VFS to map the file, which lets the
-   * decoder read compressed hunks in place. */
   state->source = filestream_open(path_,
                                   RETRO_VFS_FILE_ACCESS_READ,
-                                  RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS);
+                                  cdimage_access_hint);
   if(state->source == NULL)
     goto error;
   {
@@ -681,10 +689,9 @@ retro_cdimage_open_iso(const char *path_,
   int64_t size;
   bool raw_audio;
 
-  /* Mapped where the VFS can: see cdimage_open_cue_file(). */
   cdimage_->fp = intfstream_open_file(path_,
                                       RETRO_VFS_FILE_ACCESS_READ,
-                                      RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS);
+                                      cdimage_access_hint);
   if(cdimage_->fp == NULL)
     return -1;
 
