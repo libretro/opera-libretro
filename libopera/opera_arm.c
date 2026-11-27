@@ -97,20 +97,24 @@ const static uint8_t arm_mode_table[]=
   };
 
 /*
- * ARM60 instruction timings are expressed in N/S/I/C cycle classes rather
- * than fixed cycle counts.  The ARM60 datasheet defines the cycle classes and
- * notes that extra N-cycle length is a memory-system property, not an ARM60
- * requirement.  The ARM toolkit docs bundled with the 3DO SDK use N=2S in an
- * uncached ARM example, and 3DO hardware is documented as an uncached ARM60.
+ * The ARM60 runs at half of M25M. The overclock option speeds up the whole
+ * system clock, so bus accesses take a fixed number of ARM cycles.
+ * Sequential RAM and MADAM take two ticks, CLIO at least three, and ROM
+ * 35. N takes five ticks, rounded up to three ARM cycles. With that
+ * rounding, Crash 'n Burn's Portfolio clock calibration counts within 1%
+ * of the kernel's constant for real hardware.
  *
  * References:
+ * - https://3dodev.com/_media/documentation/hardware/opera/opera_-_specification_1993-08-18_.pdf
  * - https://github.com/trapexit/3do-devkit/blob/master/docs/cpu/arm60_datasheet_-_zarlink_semiconductor.pdf
  * - https://github.com/trapexit/3do-devkit/blob/master/docs/3dosdk/tktfldr/atsfldr/4atsd.html#L71-L78
  * - https://github.com/trapexit/portfolio_os/blob/master/src/audio/audiofolio/dspp_instr.c#L220-L245
  */
-#define NCYCLE 2
-#define SCYCLE 1
-#define ICYCLE 1
+#define ICYCLE      OPERA_ARM_CYCLE_ONE
+#define NCYCLE      (3 * OPERA_ARM_CYCLE_ONE)
+#define RAM_SCYCLE  OPERA_ARM_CYCLE_ONE
+#define CLIO_SCYCLE (3 * OPERA_ARM_CYCLE_ONE / 2)
+#define ROM_SCYCLE  (35 * OPERA_ARM_CYCLE_ONE / 2)
 
 //--------------------------Conditions-------------------------------------------
 // flags - N Z C V  -  31...28
@@ -136,7 +140,7 @@ const static uint16_t cond_flags_cross[]=
 
 static int        g_SWI_HLE;
 static arm_core_t CPU;
-static int        CYCLES;	//cycle counter
+static int32_t    CYCLES; /* Negative elapsed time in 20.12 ARM cycles. */
 static bool       g_SOFT_RESET_PENDING = false;
 static bool       g_ROM_OVERLAY = false;
 static uint32_t   g_CPU_DIRECT_RAM_LIMIT = 0;
@@ -180,6 +184,48 @@ opera_arm_sync_memory_map(void)
 
 static
 OPERA_FORCEINLINE
+int32_t
+arm_seq_cycles(uint32_t addr_, bool read_)
+{
+  if(read_)
+    {
+      if(addr_ < g_CPU_DIRECT_RAM_LIMIT)
+        return RAM_SCYCLE;
+      if((addr_ < g_ROM_OVERLAY_READ_LIMIT) ||
+         ((addr_ ^ 0x03000000) <= ROM1_SIZE_MASK) ||
+         ((addr_ ^ 0x06000000) <= ROM1_SIZE_MASK))
+        return ROM_SCYCLE;
+    }
+
+  return ((addr_ >> 20) == 0x034 ? CLIO_SCYCLE : RAM_SCYCLE);
+}
+
+/* Skip the first (N) word. Most bursts stay entirely in RAM. */
+static
+int32_t
+arm_burst_seq_cycles(uint32_t addr_, unsigned words_, bool read_)
+{
+  uint32_t ram_limit;
+  int32_t cycles;
+
+  if(words_ <= 1)
+    return 0;
+
+  ram_limit = read_ ? g_CPU_DIRECT_RAM_LIMIT : RAM_SIZE;
+  if((addr_ < ram_limit) && ((words_ - 1) * 4 < ram_limit - addr_))
+    return (int32_t)(words_ - 1) * RAM_SCYCLE;
+
+  cycles = 0;
+  while(--words_)
+    {
+      addr_ += 4;
+      cycles += arm_seq_cycles(addr_,read_);
+    }
+  return cycles;
+}
+
+static
+OPERA_FORCEINLINE
 uint32_t
 mfetchw(uint32_t const addr_)
 {
@@ -187,19 +233,32 @@ mfetchw(uint32_t const addr_)
   uint32_t const addr = (addr_ & ~3);
 
   if(addr < g_CPU_DIRECT_RAM_LIMIT)
-    return opera_mem_read32(addr);
+    {
+      CYCLES = -RAM_SCYCLE;
+      return opera_mem_read32(addr);
+    }
 
   if(addr < g_ROM_OVERLAY_READ_LIMIT)
-    return *(uint32_t*)&ROM[addr & ROM1_SIZE_MASK];
+    {
+      CYCLES = -ROM_SCYCLE;
+      return *(uint32_t*)&ROM[addr & ROM1_SIZE_MASK];
+    }
 
   index = (addr ^ 0x03000000);
   if(!(index & ~ROM1_SIZE_MASK))
-    return *(uint32_t*)&ROM[index];
+    {
+      CYCLES = -ROM_SCYCLE;
+      return *(uint32_t*)&ROM[index];
+    }
 
   index = (addr ^ 0x06000000);
   if(!(index & ~ROM1_SIZE_MASK))
-    return *(uint32_t*)&ROM[index];
+    {
+      CYCLES = -ROM_SCYCLE;
+      return *(uint32_t*)&ROM[index];
+    }
 
+  CYCLES = -((addr >> 20) == 0x034 ? CLIO_SCYCLE : RAM_SCYCLE);
   return mreadw(addr);
 }
 
@@ -704,7 +763,7 @@ arm_data_abort(void)
   SETM(0x17);
   CPU.USER[14] = (CPU.USER[15] + 4);
   CPU.USER[15] = 0x00000010;
-  CYCLES -= (SCYCLE + NCYCLE);
+  CYCLES -= (NCYCLE + arm_seq_cycles(0x14,true));
   CPU.MAS_Access_Exept = false;
 }
 
@@ -844,6 +903,8 @@ ldm_accur(uint32_t opc_,
       break;
     }
 
+  CYCLES -= (arm_burst_seq_cycles(base_comp,x,true) + NCYCLE + ICYCLE);
+
   //base_comp&=~3;
 
   //if(opc_&(1<<21))CPU.USER[rn_ind_]=base_;
@@ -895,8 +956,6 @@ ldm_accur(uint32_t opc_,
       if((opc_ & (1 << 22)) && arm_mode_table[MODE] /*&& !MAS_Access_Exept*/)
         arm_cpsr_set(CPU.SPSR[arm_mode_table[MODE]]);
     }
-
-  CYCLES -= ((x-1) * SCYCLE + NCYCLE + ICYCLE);
 }
 
 static
@@ -936,6 +995,9 @@ stm_accur(uint32_t opc_,
       base_     += (x << 2);
       break;
     }
+
+  /* STM replaces the normal fetch slot with a non-sequential cycle. */
+  CYCLES = -(arm_burst_seq_cycles(base_comp,x,false) + 2 * NCYCLE);
 
   if((opc_ & (1 << 22)))
     {
@@ -989,8 +1051,6 @@ stm_accur(uint32_t opc_,
       if(g_SOFT_RESET_PENDING)
         return;
     }
-
-  CYCLES -= ((x - 2) * SCYCLE + NCYCLE + NCYCLE);
 }
 
 static
@@ -1007,9 +1067,9 @@ bdt_core(uint32_t opc_)
 
   if(opc_ & (1 << 20)) /* memory or register? */
     {
-      if(opc_ & 0x8000)
-        CYCLES -= (SCYCLE + NCYCLE);
       ldm_accur(opc_,base,rn_ind);
+      if((opc_ & 0x8000) && !CPU.MAS_Access_Exept)
+        CYCLES -= (NCYCLE + arm_seq_cycles(CPU.USER[15] + 4,true));
     }
   else
     {
@@ -1098,15 +1158,12 @@ static void decode_swi_hle(const uint32_t op_)
 
 static void decode_swi(const uint32_t op_)
 {
-  CYCLES -= (SCYCLE + NCYCLE);  // +2S+1N
-
   if(g_SWI_HLE)
-  {
     decode_swi_hle(op_);
-    return;
-  }
+  else
+    decode_swi_lle();
 
-  decode_swi_lle();
+  CYCLES -= (NCYCLE + arm_seq_cycles(CPU.USER[15] + 4,true));
 }
 
 
@@ -1610,7 +1667,6 @@ opera_arm_execute(void)
   cmd = mfetchw(CPU.USER[15]);
   CPU.USER[15] += 4;
 
-  CYCLES = -SCYCLE;
   if((cmd == 0xE5101810) && (CPU.CPSR == 0x80000093))
     isexeption = true;
 
@@ -1623,10 +1679,7 @@ opera_arm_execute(void)
           if((cmd & ARM_MUL_MASK) == ARM_MUL_SIGN)
             {
               uint32_t res = ((calcbits(CPU.USER[(cmd>>8)&0xf])+5)>>1)-1;
-              if(res > 16)
-                CYCLES -= 16;
-              else
-                CYCLES -= res;
+              CYCLES -= ((res > 16) ? 16 : (int32_t)res) * ICYCLE;
 
               if(((cmd >> 16) & 0xF) == (cmd & 0xF))
                 {
@@ -1739,7 +1792,7 @@ opera_arm_execute(void)
                     if(cmd & (1 << 20))
                       arm_cpsr_set(CPU.SPSR[arm_mode_table[MODE]]);
 
-                    CYCLES -= (ICYCLE + NCYCLE);
+                    CYCLES -= (NCYCLE + arm_seq_cycles(CPU.USER[15] + 4,true));
                   }
                 break;
               }
@@ -1754,7 +1807,7 @@ opera_arm_execute(void)
               SETM(0x1b);
               CPU.USER[14] = CPU.USER[15];
               CPU.USER[15] = 0x00000004;
-              CYCLES -= (SCYCLE + NCYCLE); // +2S+1N
+              CYCLES -= (NCYCLE + arm_seq_cycles(0x08,true));
               break;
             }
         case 0x4:               //Single Data Transfer
@@ -1833,9 +1886,9 @@ opera_arm_execute(void)
                     }
 
                   if(((cmd >> 12) & 0xF) == 0xF)
-                    CYCLES -= (SCYCLE + NCYCLE);   // +1S+1N ifR15 load
+                    CYCLES -= (NCYCLE + arm_seq_cycles(val + 4,true));
 
-                  CYCLES -= (NCYCLE + ICYCLE);  // +1N+1I
+                  CYCLES -= (NCYCLE + ICYCLE); // +1N+1I
 
                   if((cmd & (1 << 21)) || (!(cmd & (1 << 24))))
                     CPU.USER[(cmd >> 16) & 0xF] = base;
@@ -1853,7 +1906,7 @@ opera_arm_execute(void)
                     val = CPU.USER[(cmd >> 12) & 0xF];
 
                   CPU.USER[15] = pc_tmp;
-                  CYCLES -= (-SCYCLE + 2 * NCYCLE);  // 2N
+                  CYCLES = -(2 * NCYCLE);
 
                   if(cmd & (1 << 22)) //bytes/words
                     mwriteb(tbas,val);
@@ -1896,7 +1949,7 @@ opera_arm_execute(void)
             CPU.USER[14] = CPU.USER[15];
           CPU.USER[15] += ((((cmd & 0x00FFFFFF) | ((cmd & 0x00800000) ? 0xFF000000 : 0)) << 2) + 4);
 
-          CYCLES -= (SCYCLE + NCYCLE); //2S+1N
+          CYCLES -= (NCYCLE + arm_seq_cycles(CPU.USER[15] + 4,true));
           break;
 
         case 0xf:               //SWI
@@ -1909,7 +1962,7 @@ opera_arm_execute(void)
           SETM(0x1b);
           CPU.USER[14] = CPU.USER[15];
           CPU.USER[15] = 0x00000004;
-          CYCLES -= (SCYCLE + NCYCLE);
+          CYCLES -= (NCYCLE + arm_seq_cycles(0x08,true));
           break;
         }
     }

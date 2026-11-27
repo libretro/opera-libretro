@@ -502,6 +502,10 @@ static int ME_MODE = ME_MODE_HARDWARE;
   leaves a still end card for the rest of the demo.
 
   Fetching and decoding each SCoB adds a small fixed cost on top.
+
+  The engine runs on the system clock, which the overclock option speeds
+  up with the CPU, so its time is fixed in CPU cycles at the stock ratio.
+  The CEL speed option scales it further; 0 draws each list instantly.
 */
 #define MADAM_CEL_PIXELS_PER_SECOND 9000000ULL
 #define MADAM_CEL_SETUP_CYCLES      64ULL
@@ -511,20 +515,26 @@ static uint64_t g_CEL_TEXELS_WALKED = 0;
 static uint64_t g_CEL_LIST_CELS     = 0;
 static uint64_t g_CEL_BUSY_UNTIL    = 0;
 static bool     g_CEL_DRAW_PENDING  = false;
+static uint32_t g_CEL_SPEED_PERCENT = 100;
 
 static
 void
 madam_cel_busy_start(void)
 {
   uint64_t work;
+  uint64_t busy;
 
   work = (g_CEL_TEXELS_WALKED > g_CEL_PIXELS_DRAWN) ?
          g_CEL_TEXELS_WALKED : g_CEL_PIXELS_DRAWN;
 
-  g_CEL_BUSY_UNTIL = opera_clock_cpu_get_cycles() +
-    ((work * (uint64_t)opera_clock_cpu_get_freq()) /
-     MADAM_CEL_PIXELS_PER_SECOND) +
-    (g_CEL_LIST_CELS * MADAM_CEL_SETUP_CYCLES);
+  busy = 0;
+  if(g_CEL_SPEED_PERCENT)
+    busy = (((work * opera_clock_cpu_get_default_freq()) /
+             MADAM_CEL_PIXELS_PER_SECOND) +
+            (g_CEL_LIST_CELS * MADAM_CEL_SETUP_CYCLES)) * 100 /
+           g_CEL_SPEED_PERCENT;
+
+  g_CEL_BUSY_UNTIL = opera_clock_cpu_get_cycles() + busy;
 
   g_CEL_DRAW_PENDING = false;
 }
@@ -544,6 +554,12 @@ opera_madam_cel_tick(void)
 
   if(opera_clock_cpu_get_cycles() >= g_CEL_BUSY_UNTIL)
     MADAM.FSM = FSM_IDLE;
+}
+
+void
+opera_madam_cel_speed_set(uint32_t percent_)
+{
+  g_CEL_SPEED_PERCENT = percent_;
 }
 
 void
