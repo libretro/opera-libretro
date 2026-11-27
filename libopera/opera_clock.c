@@ -12,7 +12,12 @@
 #define MIN_CPU_FREQ         1000000UL
 #define SND_FREQ             44100UL
 
-/* CLIO timers scan 16 slots at 4 M25M ticks per slot, then wait SLACK ticks. */
+/*
+  CLIO timers scan 16 slots at 4 M25M ticks per slot, then wait SLACK ticks.
+  The overclock option speeds up the whole system clock, M25M included, so a
+  timer tick is always half an ARM cycle. Portfolio measures the clock at
+  boot and programs SLACK to keep its timers in real time.
+*/
 #define M25M_FREQ            25000000ULL
 #define TIMER_SLOT_TICKS     4ULL
 #define TIMER_SLOT_COUNT     16UL
@@ -131,7 +136,7 @@ calc_cycles_per_timer_slot(void)
 {
   uint64_t rv;
 
-  rv = CYCLES_PER_TIMER_SLOT(g_CLOCK.cpu_freq);
+  rv = CYCLES_PER_TIMER_SLOT(DEFAULT_CPU_FREQ);
 
   return rv;
 }
@@ -142,7 +147,7 @@ calc_cycles_per_timer_gap(void)
 {
   uint64_t rv;
 
-  rv = CYCLES_PER_TIMER_GAP(g_CLOCK.cpu_freq,
+  rv = CYCLES_PER_TIMER_GAP(DEFAULT_CPU_FREQ,
                             g_CLOCK.timer_slack);
 
   return rv;

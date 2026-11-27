@@ -532,6 +532,29 @@ opera_lr_opts_set_cd_speed(opera_lr_opts_t const *opts_)
 
 static
 void
+opera_lr_opts_get_cel_speed(opera_lr_opts_t *opts_)
+{
+  const char *val;
+
+  val = getval("cel_speed");
+  if(val == NULL)
+    opts_->cel_speed = 100;
+  else if(strcmp(val,"unlimited") == 0)
+    opts_->cel_speed = 0;
+  else
+    opts_->cel_speed = (uint32_t)(atof(val) * 100.0 + 0.5);
+}
+
+static
+void
+opera_lr_opts_set_cel_speed(opera_lr_opts_t const *opts_)
+{
+  opera_madam_cel_speed_set(opts_->cel_speed);
+  g_OPTS.cel_speed = opts_->cel_speed;
+}
+
+static
+void
 opera_lr_opts_get_cpu_overclock(opera_lr_opts_t *opts_)
 {
   opts_->cpu_overclock = getval_as_float("cpu_overclock",1.0);
@@ -757,6 +780,7 @@ opera_lr_opts_get(opera_lr_opts_t *opts_)
 
   opera_lr_opts_get_active_devices(opts_);
   opera_lr_opts_get_cd_speed(opts_);
+  opera_lr_opts_get_cel_speed(opts_);
   opera_lr_opts_get_cpu_overclock(opts_);
   opera_lr_opts_get_dsp_threaded(opts_);
   opera_lr_opts_get_hide_lightgun_crosshairs(opts_);
@@ -786,6 +810,7 @@ opera_lr_opts_set(opera_lr_opts_t const *opts_)
   // Can be updated at any time
   opera_lr_opts_set_active_devices(opts_);
   opera_lr_opts_set_cd_speed(opts_);
+  opera_lr_opts_set_cel_speed(opts_);
   opera_lr_opts_set_cpu_overclock(opts_);
   opera_lr_opts_set_dsp_threaded(opts_);
   opera_lr_opts_set_hide_lightgun_crosshairs(opts_);

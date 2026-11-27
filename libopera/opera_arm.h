@@ -37,6 +37,10 @@
 
 EXTERN_C_BEGIN
 
+/* ARM execution time in 20.12 CPU cycles. */
+#define OPERA_ARM_CYCLE_SHIFT 12
+#define OPERA_ARM_CYCLE_ONE   (1 << OPERA_ARM_CYCLE_SHIFT)
+
 int32_t  opera_arm_execute(void);
 void     opera_arm_init(void);
 void     opera_arm_soft_reset(void);

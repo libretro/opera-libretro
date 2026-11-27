@@ -59,6 +59,7 @@ extern int flagtime;
 
 #define OPERA_3DO_POWER_ON_RESET 0x01
 #define OPERA_3DO_CLOCK_STEP     32
+#define OPERA_3DO_CLOCK_STEP_FP  (OPERA_3DO_CLOCK_STEP * OPERA_ARM_CYCLE_ONE)
 
 static int field = 0;
 static int32_t g_FRAME_CYCLE_REMAINDER = 0;
@@ -217,10 +218,10 @@ opera_3do_process_frame(void)
   cnt  = g_FRAME_CYCLE_REMAINDER;
   line = 0;
   scanlines = opera_region_scanlines();
-  while((cnt >= OPERA_3DO_CLOCK_STEP) && (line < scanlines))
+  while((cnt >= OPERA_3DO_CLOCK_STEP_FP) && (line < scanlines))
     {
       opera_3do_internal_frame(OPERA_3DO_CLOCK_STEP,&line,field);
-      cnt -= OPERA_3DO_CLOCK_STEP;
+      cnt -= OPERA_3DO_CLOCK_STEP_FP;
     }
 
   while(line < scanlines)
@@ -233,10 +234,10 @@ opera_3do_process_frame(void)
           g_FRAME_CYCLE_REMAINDER = cnt;
           return;
         }
-      while((cnt >= OPERA_3DO_CLOCK_STEP) && (line < scanlines))
+      while((cnt >= OPERA_3DO_CLOCK_STEP_FP) && (line < scanlines))
         {
           opera_3do_internal_frame(OPERA_3DO_CLOCK_STEP,&line,field);
-          cnt -= OPERA_3DO_CLOCK_STEP;
+          cnt -= OPERA_3DO_CLOCK_STEP_FP;
         }
     }
 
@@ -258,7 +259,8 @@ bool
 opera_3do_runtime_state_write_payload(opera_state_writer_t *writer_)
 {
   return (opera_state_write_i32(writer_,field) &&
-          opera_state_write_i32(writer_,g_FRAME_CYCLE_REMAINDER));
+          opera_state_write_i32(writer_,g_FRAME_CYCLE_REMAINDER >> OPERA_ARM_CYCLE_SHIFT) &&
+          opera_state_write_u16(writer_,g_FRAME_CYCLE_REMAINDER & (OPERA_ARM_CYCLE_ONE - 1)));
 }
 
 static
@@ -311,14 +313,23 @@ opera_3do_runtime_state_load(void const     *data_,
 {
   int32_t field_state;
   int32_t remainder_state;
+  uint16_t remainder_frac = 0;
   opera_state_reader_t reader;
   opera_state_reader_t payload;
 
   opera_state_reader_init(&reader,data_,size_);
   if(!opera_state_read_chunk(&reader,"3DRT",&payload) ||
      !opera_state_read_i32(&payload,&field_state) ||
-     !opera_state_read_i32(&payload,&remainder_state) ||
-     !opera_state_reader_finished(&payload))
+     !opera_state_read_i32(&payload,&remainder_state))
+    return 0;
+
+  /* Older 3DRT chunks stored only the whole-cycle remainder. */
+  if((opera_state_reader_remaining(&payload) &&
+      !opera_state_read_u16(&payload,&remainder_frac)) ||
+     !opera_state_reader_finished(&payload) ||
+     (remainder_state < 0) ||
+     (remainder_state > (INT32_MAX >> OPERA_ARM_CYCLE_SHIFT)) ||
+     (remainder_frac >= OPERA_ARM_CYCLE_ONE))
     return 0;
 
   if((field_state != 0) && (field_state != 1))
@@ -328,7 +339,7 @@ opera_3do_runtime_state_load(void const     *data_,
     return opera_state_reader_used(&reader);
 
   field = field_state;
-  g_FRAME_CYCLE_REMAINDER = remainder_state;
+  g_FRAME_CYCLE_REMAINDER = remainder_state * OPERA_ARM_CYCLE_ONE + remainder_frac;
 
   return opera_state_reader_used(&reader);
 }
@@ -702,8 +713,8 @@ opera_3do_state_load_v3(const void   *data_,
                                       true);
 }
 
-/* V4 differs from V3 only in its memory chunk, which
- * opera_mem_state_load() tells apart by name. */
+/* opera_mem_state_load() distinguishes the V3 and V4 memory chunks by name.
+ * The shared runtime loader also accepts states without a fractional cycle. */
 static
 uint32_t
 opera_3do_state_load_v4(const void   *data_,
