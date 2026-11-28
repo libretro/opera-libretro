@@ -311,6 +311,21 @@ else ifeq ($(platform), libnx)
     HAVE_CHD = 1
     HAVE_LIBNX = 1
 
+# Nintendo Switch 2 (libounce)
+else ifeq ($(platform), libounce)
+    include $(DEVKITPRO)/libounce/switch2_rules
+    TARGET := $(TARGET_NAME)_libretro_$(platform).elf
+    TARGET_NRO := $(TARGET:.elf=.nro)
+
+    DEFINES := -DSWITCH=1 -D__SWITCH__=1 -DHAVE_LIBNX=1
+    CFLAGS += $(CPPFLAGS) $(DEFINES)
+
+    fpic := -fPIC
+    SHARED := -shared -Wl,--no-undefined -Wl,--version-script=link.T
+    LDFLAGS += -Wl,-soname,$(TARGET_NRO)
+
+    HAVE_LIBNX = 1
+
 # Emscripten
 else ifeq ($(platform), emscripten)
    TARGET := $(TARGET_NAME)_libretro_$(platform).bc
@@ -639,6 +654,9 @@ ${LIBRARY_NAME}_FILES = $(SOURCES_C)
 include $(THEOS_MAKE_PATH)/library.mk
 else
 all: $(TARGET)
+ifeq ($(platform), libounce)
+all: $(TARGET_NRO)
+endif
 $(TARGET): $(OBJECTS)
 ifeq ($(STATIC_LINKING), 1)
 	$(AR) rcs $@ $(OBJECTS)
@@ -669,7 +687,7 @@ $(HARNESS_TARGET): tools/test_harness.c tools/stb_image_write.h $(HARNESS_LC_SOU
 		$(HARNESS_CFLAGS) $(HARNESS_LIBS)
 
 clean:
-	rm -f $(TARGET) $(OBJECTS) $(HARNESS_TARGET)
+	rm -f $(TARGET) $(OBJECTS) $(TARGET_NRO) $(HARNESS_TARGET)
 
 .PHONY: clean harness
 endif
