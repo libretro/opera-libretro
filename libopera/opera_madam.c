@@ -501,14 +501,16 @@ static int ME_MODE = ME_MODE_HARDWARE;
   where written-pixel counting finishes them in about 10 seconds and
   leaves a still end card for the rest of the demo.
 
-  Fetching and decoding each SCoB adds a small fixed cost on top.
+  Fetching and decoding each CCoB adds a fixed cost on top: "the normal
+  44" ticks of M25M per CCoB processed (Opera Specification, CEL
+  performance considerations), 22 ARM cycles at the stock clock ratio.
 
   The engine runs on the system clock, which the overclock option speeds
   up with the CPU, so its time is fixed in CPU cycles at the stock ratio.
   The CEL speed option scales it further; 0 draws each list instantly.
 */
 #define MADAM_CEL_PIXELS_PER_SECOND 9000000ULL
-#define MADAM_CEL_SETUP_CYCLES      64ULL
+#define MADAM_CEL_SETUP_TICKS       44ULL
 
 static uint64_t g_CEL_PIXELS_DRAWN  = 0;
 static uint64_t g_CEL_TEXELS_WALKED = 0;
@@ -531,7 +533,8 @@ madam_cel_busy_start(void)
   if(g_CEL_SPEED_PERCENT)
     busy = (((work * opera_clock_cpu_get_default_freq()) /
              MADAM_CEL_PIXELS_PER_SECOND) +
-            (g_CEL_LIST_CELS * MADAM_CEL_SETUP_CYCLES)) * 100 /
+            /* The ARM runs at half of M25M. */
+            (g_CEL_LIST_CELS * MADAM_CEL_SETUP_TICKS / 2)) * 100 /
            g_CEL_SPEED_PERCENT;
 
   g_CEL_BUSY_UNTIL = opera_clock_cpu_get_cycles() + busy;
