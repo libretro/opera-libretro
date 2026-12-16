@@ -1,9 +1,9 @@
 #!/bin/sh
 # CHD read regression test.
 #
-#   sh tools/chd/run.sh
+#   sh tests/chd/run
 #
-# Writes a synthetic two-track image (tools/chd/make_fixture.py), compresses
+# Writes a synthetic two-track image (tests/chd/make_fixture.py), compresses
 # it with each CD codec family chdman offers -- zstd (cdzs), LZMA (cdlz),
 # zlib (cdzl), FLAC (cdfl) -- and checks every sector of each CHD against
 # the CUE it came from with cdimage_chd_test, built under AddressSanitizer +
@@ -35,7 +35,7 @@ WORK=${TMPDIR:-/tmp}/cdimage_chd_test.$$
 mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
-SRC="tools/chd/cdimage_chd_test.c retro_cdimage.c cuefile.c
+SRC="tests/chd/cdimage_chd_test.c retro_cdimage.c cuefile.c
      opera_lr_callbacks.c
      $L/formats/chd/rchd.c $L/encodings/encoding_huffman.c
      $L/encodings/encoding_rzstd.c $L/encodings/encoding_deflate.c
@@ -63,7 +63,7 @@ eval "$CC -O1 -g $DEFS -fsanitize=address,undefined \
    -fno-sanitize-recover=undefined -I. -I$L/include -Ilibopera \
    -o \"$WORK/cdimage_chd_test\" $SRC -lm -lpthread"
 
-python3 tools/chd/make_fixture.py "$WORK/base"
+python3 tests/chd/make_fixture.py "$WORK/base"
 
 export ASAN_OPTIONS=detect_leaks=1:abort_on_error=1
 fail=0

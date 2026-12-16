@@ -50,8 +50,15 @@ ever edited in this core.
 
 ## Tests
 
-- `sh tools/chd/run.sh` - every sector of a CHD made with each CD codec
+`make tests` (or `sh tests/run`) runs every suite below. They build
+native binaries under ASan and UBSan, so they run on a Linux host only.
+
+- `sh tests/chd/run` - every sector of a CHD made with each CD codec
   (zstd, LZMA, zlib, FLAC) against the CUE it came from, under ASan and
   UBSan, without a frontend VFS and behind a frontend VFS of v7, v6 and
   v3 (v7 has to lend every hunk from its mapping). Needs `chdman` and
   `python3`.
+- `sh tests/madam/run` - cels drawn through the CEL engine's CCB path
+  under ASan and UBSan: with ACW or ACCW alone, source pixels that face
+  the disabled way draw nothing, and a cel that faces away everywhere is
+  culled whole.

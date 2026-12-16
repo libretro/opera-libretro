@@ -1,0 +1,50 @@
+#!/bin/sh
+# CEL engine facing regression test.
+#
+#   sh tests/madam/run
+#
+# Builds tests/madam/cel_facing_test.c against the core's libopera, under
+# AddressSanitizer + UBSan, and runs it: cels drawn through opera_madam's
+# CCB path with ACW or ACCW alone must draw nothing for source pixels that
+# face the disabled way, and a cel that faces away everywhere is culled
+# whole (see the test for the cases).
+#
+# The libopera sources and the preprocessor flags are read back out of the
+# core's own build, so the test runs the cel engine the core is built with.
+set -e
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$ROOT"
+
+CC=${CC:-cc}
+DEFS=$(make -n -B libopera/opera_madam.o | grep -o -- '-D[A-Za-z0-9_]*\(="[A-Za-z_]*"\)\{0,1\}' \
+       | grep -v GIT_VERSION | sort -u | tr '\n' ' ')
+OPERA=$(sed -n 's#^[[:space:]]*$(OPERA_DIR)/\([A-Za-z0-9_]*\.c\).*#libopera/\1#p' Makefile.common)
+[ -n "$OPERA" ] || { echo "no libopera sources in Makefile.common" >&2; exit 1; }
+
+L=libretro-common
+WORK=${TMPDIR:-/tmp}/cel_facing_test.$$
+mkdir -p "$WORK"
+trap 'rm -rf "$WORK"' EXIT
+
+SRC="tests/madam/cel_facing_test.c $OPERA
+     $L/cdrom/cdrom.c $L/compat/compat_posix_string.c
+     $L/compat/compat_strcasestr.c $L/compat/compat_strl.c
+     $L/compat/fopen_utf8.c $L/encodings/encoding_crc32.c
+     $L/encodings/encoding_deflate.c $L/encodings/encoding_utf.c
+     $L/features/features_cpu.c $L/file/file_path.c
+     $L/file/file_path_io.c $L/file/retro_dirent.c $L/lists/dir_list.c
+     $L/lists/string_list.c $L/memmap/memalign.c
+     $L/streams/file_stream.c $L/string/rstrtod.c $L/string/stdstring.c
+     $L/time/rtime.c $L/vfs/vfs_implementation.c
+     $L/vfs/vfs_implementation_cdrom.c"
+
+# eval, so the quoted INLINE="inline" in DEFS reaches the compiler as the
+# Makefile passes it; SRC is flattened first, since a newline inside eval
+# would end the command.
+SRC=$(echo $SRC)
+eval "$CC -O1 -g $DEFS -fsanitize=address,undefined \
+   -fno-sanitize-recover=undefined -I. -I$L/include -Ilibopera \
+   -o \"$WORK/cel_facing_test\" $SRC -lm -lpthread"
+
+export ASAN_OPTIONS=detect_leaks=1:abort_on_error=1
+"$WORK/cel_facing_test"
