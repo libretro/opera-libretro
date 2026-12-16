@@ -686,10 +686,19 @@ $(HARNESS_TARGET): tools/test_harness.c tools/stb_image_write.h $(HARNESS_LC_SOU
 	$(CC) -o $@ tools/test_harness.c $(HARNESS_LC_SOURCES) \
 		$(HARNESS_CFLAGS) $(HARNESS_LIBS)
 
+# Host regression tests (tests/run); they build and run native binaries
+# under ASan and UBSan, so only on a Linux host.
+tests:
+ifeq ($(platform),unix)
+	sh tests/run
+else
+	@echo "make tests runs on a Linux host only (platform=$(platform))" >&2; exit 1
+endif
+
 clean:
 	rm -f $(TARGET) $(OBJECTS) $(TARGET_NRO) $(HARNESS_TARGET)
 
-.PHONY: clean harness
+.PHONY: clean harness tests
 endif
 
 print-%:

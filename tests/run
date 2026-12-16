@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs every test suite: each tests/<name>/run, in name order.
+#
+#   sh tests/run        (or: make tests)
+#
+# Host only: needs sh, a cc with AddressSanitizer and UBSan (gcc or
+# clang) and a writable TMPDIR; suites check their own tools. Runs every
+# suite and exits non-zero if any failed.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+FAILED=
+for t in tests/*/run; do
+  echo "== $t"
+  sh "$t" || FAILED="$FAILED $t"
+done
+
+if [ -n "$FAILED" ]; then
+  echo "FAILED:$FAILED" >&2
+  exit 1
+fi
+echo "all tests PASS"

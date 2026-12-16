@@ -2907,12 +2907,20 @@ QuadCCWTest(int32_t wdt_)
     return false;
 
   wdt = (float)wdt_;
+  /*
+    Texel (row r, column c) spans HD + r * HDD along its row and
+    VD + c * HDD down its column, so its winding is affine in r and c:
+    the corners r = 0, SPRHI and c = 0, wdt decide whether all texels
+    share one. ACW and ACCW select which winding a cel renders (3DO
+    SDK, "Working With a CCB", The Flag Values, ACW/ACCW:
+    https://github.com/trapexit/3do-devkit/blob/master/docs/3dosdk/ppgfldr/ggsfldr/gpgfldr/5gpgc.html)
+  */
   tmp = TexelCCWTest(HDX1616, HDY1616, VDX1616, VDY1616);
   if (tmp != TexelCCWTest(HDX1616, HDY1616, VDX1616 + HDDX1616*wdt, VDY1616 + HDDY1616*wdt))
     return false;
   if (tmp != TexelCCWTest(HDX1616 + HDDX1616*SPRHI, HDY1616 + HDDY1616*SPRHI, VDX1616, VDY1616))
     return false;
-  if (tmp != TexelCCWTest(HDX1616 + HDDX1616*SPRHI, HDY1616 + HDDY1616*SPRHI, VDX1616 + HDDX1616*SPRHI * wdt, VDY1616 + HDDY1616*SPRHI * wdt))
+  if (tmp != TexelCCWTest(HDX1616 + HDDX1616*SPRHI, HDY1616 + HDDY1616*SPRHI, VDX1616 + HDDX1616*wdt, VDY1616 + HDDY1616*wdt))
     return false;
   if(tmp == (CCBFLAGS & (CCB_ACCW | CCB_ACW)))
     return true;
@@ -3593,6 +3601,35 @@ _rasterize_arbitrary(uint16_t curpix_,
   return 0;
 }
 
+/*
+  The facing ACW and ACCW select: clockwise when the projected texel keeps
+  the source's clockwise corner order on screen, from the sign of twice its
+  area, (C - A) x (D - B). Zero area counts as counterclockwise, as in
+  QuadCCWTest. The 16.16 differences are halved so the products fit.
+
+  Backface removal tests each source pixel's winding and drops those that
+  face the disabled way ("The Projector", "Backface Removal":
+  https://github.com/trapexit/3do-devkit/blob/master/docs/3dosdk/ppgfldr/ggsfldr/gpgfldr/3gpge.html)
+*/
+static
+INLINE
+uint32_t
+TexelFacing(int32_t const xA_,
+            int32_t const yA_,
+            int32_t const xB_,
+            int32_t const yB_,
+            int32_t const xC_,
+            int32_t const yC_,
+            int32_t const xD_,
+            int32_t const yD_)
+{
+  int64_t const acx = (((int64_t)xC_ - xA_) >> 1);
+  int64_t const acy = (((int64_t)yC_ - yA_) >> 1);
+  int64_t const bdx = (((int64_t)xD_ - xB_) >> 1);
+  int64_t const bdy = (((int64_t)yD_ - yB_) >> 1);
+
+  return (((acx * bdy) - (acy * bdx)) > 0) ? CCB_ACW : CCB_ACCW;
+}
 
 static
 int32_t
@@ -3610,6 +3647,14 @@ TexelDrawArbitrary(uint16_t curpix_,
   int32_t result;
 
   g_CEL_TEXELS_WALKED++;
+  /*
+    ACW and ACCW are tested for each source pixel: one whose projection
+    faces the disabled way is walked but draws nothing. Deciding it once
+    for the whole texel keeps its vertex scanlines from leaking a pixel.
+  */
+  if(((CCBFLAGS & (CCB_ACW | CCB_ACCW)) != (CCB_ACW | CCB_ACCW)) &&
+     !(CCBFLAGS & TexelFacing(xA_,yA_,xB_,yB_,xC_,yC_,xD_,yD_)))
+    return 0;
   // Share scan conversion so rounding, clipping and MARIA match native drawing.
   // The timing-only pass counts spans without touching framebuffer pixels.
   result = _rasterize_arbitrary(curpix_,

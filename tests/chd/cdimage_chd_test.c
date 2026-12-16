@@ -8,7 +8,7 @@
  * retro_cdimage_read_sector returns it, read both raw (2352 bytes) and
  * cooked (2048, the user data the drive emulation asks for).
  *
- * The CHDs run.sh feeds this are compressed with one CD codec family
+ * The CHDs tests/chd/run feeds this are compressed with one CD codec family
  * each (cdzs, cdlz, cdzl, cdfl), so a codec the build cannot decode
  * shows up as a failed read or a mismatch.
  *
